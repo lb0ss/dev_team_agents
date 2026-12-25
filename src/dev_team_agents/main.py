@@ -1,41 +1,54 @@
 #!/usr/bin/env python
+"""Run the dev team on requirements given at run time.
+
+    uv run run_crew specs/todo-app.md                # requirements from a file
+    uv run run_crew "A to-do app with ..."           # requirements as text
+    uv run run_crew                                  # type them in the terminal
+    uv run run_crew specs/todo-app.md --models cheaper
+    uv run run_crew specs/todo-app.md --model openai/gpt-5.5
+
+`crewai run` passes no arguments, so it always asks in the terminal, and the
+model choice comes from the MODEL and MODELS environment variables instead.
+"""
+import argparse
+import os
 import sys
 import warnings
-from datetime import datetime
+from pathlib import Path
 
-import dev_team_agents.patch  # noqa: F401 — applies CrewAI MCP monkey-patch on import
+import dev_team_agents.patch  # noqa: F401  (applies the CrewAI MCP fix on import)
 from dev_team_agents.crew import DevTeam
 from dev_team_agents.llm import check_keys, describe, models_for_run
-from .tools.sandbox_tools import start_sandbox
+from dev_team_agents.tools.sandbox_tools import start_sandbox
 
 warnings.filterwarnings("ignore", category=SyntaxWarning, module="pysbd")
 
-# This main file is intended to be a way for you to run your
-# crew locally, so refrain from adding unnecessary logic into this file.
-# Replace with inputs you want to test with, it will automatically
-# interpolate any tasks and agents information
 
-requirements = """
-A simple account management system for a trading simulation platform.
-The system should allow users to create an account, deposit funds, and withdraw funds.
-The system should allow users to record that they have bought or sold shares, providing a quantity.
-The system should calculate the total value of the user's portfolio, and the profit or loss from the initial deposit.
-The system should be able to report the holdings of the user at any point in time.
-The system should be able to report the profit or loss of the user at any point in time.
-The system should be able to list the transactions that the user has made over time.
-The system should prevent the user from withdrawing funds that would leave them with a negative balance, or
- from buying more shares than they can afford, or selling shares that they don't have.
- The system has access to a function get_share_price(symbol) which returns the current price of a share, and includes a test implementation that returns fixed prices for AAPL, TSLA, GOOGL.
-"""
+def parse_args() -> argparse.Namespace:
+    parser = argparse.ArgumentParser(prog="run_crew", description="Plan, design, build and test an app from requirements.")
+    parser.add_argument("requirements", nargs="*", help="a file with the requirements, or the requirements as text")
+    parser.add_argument("--model", help="one model for every agent, e.g. anthropic/claude-opus-5-5")
+    parser.add_argument("--models", help="a profile from config/models/, e.g. best or cheaper")
+    return parser.parse_args()
+
+
+def get_requirements(words: list[str]) -> str:
+    """A file path or text from the command line; otherwise read them from the terminal or a pipe."""
+    if words:
+        text = " ".join(words)
+        path = Path(text).expanduser()
+        return path.read_text() if path.is_file() else text
+    if sys.stdin.isatty():
+        print("Describe what to build. Blank lines are fine; press Ctrl-D on an empty line to finish:")
+    return sys.stdin.read()
 
 
 def run():
-    """
-    Run the crew.
-    """
-    inputs = {
-        'requirements': requirements,
-    }
+    args = parse_args()
+    if args.model:
+        os.environ["MODEL"] = args.model
+    if args.models:
+        os.environ["MODELS"] = args.models
 
     try:
         models = models_for_run()
@@ -44,74 +57,22 @@ def run():
         raise SystemExit(str(e))
     check_keys(models)
 
+    requirements = get_requirements(args.requirements).strip()
+    if not requirements:
+        raise SystemExit("No requirements given, so there is nothing to build.")
+    lines = len(requirements.splitlines())
+    print(f"\nRequirements received ({lines} line{'s' if lines != 1 else ''}). Starting the sandbox...")
+
+    start_sandbox()
     try:
-        start_sandbox()
-        DevTeam().crew().kickoff(inputs=inputs)
+        DevTeam().crew().kickoff(inputs={"requirements": requirements})
     except Exception as e:
         raise Exception(f"An error occurred while running the crew: {e}")
 
 
-def train():
-    """
-    Train the crew for a given number of iterations.
-    """
-    inputs = {
-        "topic": "AI LLMs",
-        'current_year': str(datetime.now().year)
-    }
-    try:
-        DevTeam().crew().train(n_iterations=int(sys.argv[1]), filename=sys.argv[2], inputs=inputs)
-
-    except Exception as e:
-        raise Exception(f"An error occurred while training the crew: {e}")
-
 def replay():
-    """
-    Replay the crew execution from a specific task.
-    """
+    """Replay the crew execution from a specific task: replay <task_id>."""
     try:
         DevTeam().crew().replay(task_id=sys.argv[1])
-
     except Exception as e:
         raise Exception(f"An error occurred while replaying the crew: {e}")
-
-def test():
-    """
-    Test the crew execution and returns the results.
-    """
-    inputs = {
-        "topic": "AI LLMs",
-        "current_year": str(datetime.now().year)
-    }
-
-    try:
-        DevTeam().crew().test(n_iterations=int(sys.argv[1]), eval_llm=sys.argv[2], inputs=inputs)
-
-    except Exception as e:
-        raise Exception(f"An error occurred while testing the crew: {e}")
-
-def run_with_trigger():
-    """
-    Run the crew with trigger payload.
-    """
-    import json
-
-    if len(sys.argv) < 2:
-        raise Exception("No trigger payload provided. Please provide JSON payload as argument.")
-
-    try:
-        trigger_payload = json.loads(sys.argv[1])
-    except json.JSONDecodeError:
-        raise Exception("Invalid JSON payload provided as argument")
-
-    inputs = {
-        "crewai_trigger_payload": trigger_payload,
-        "topic": "",
-        "current_year": ""
-    }
-
-    try:
-        result = DevTeam().crew().kickoff(inputs=inputs)
-        return result
-    except Exception as e:
-        raise Exception(f"An error occurred while running the crew with trigger: {e}")

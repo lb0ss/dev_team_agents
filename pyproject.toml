@@ -11,10 +11,7 @@ dependencies = [
 [project.scripts]
 dev_team_agents = "dev_team_agents.main:run"
 run_crew = "dev_team_agents.main:run"
-train = "dev_team_agents.main:train"
 replay = "dev_team_agents.main:replay"
-test = "dev_team_agents.main:test"
-run_with_trigger = "dev_team_agents.main:run_with_trigger"
 
 [build-system]
 requires = ["hatchling"]
