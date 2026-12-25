@@ -19,7 +19,8 @@ from pathlib import Path
 import dev_team_agents.patch  # noqa: F401  (applies the CrewAI MCP fix on import)
 from dev_team_agents.crew import DevTeam
 from dev_team_agents.llm import check_keys, describe, models_for_run
-from dev_team_agents.tools.sandbox_tools import start_sandbox
+from dev_team_agents.crew import approvals_on
+from dev_team_agents.tools.sandbox_tools import SANDBOX_DIR, start_sandbox
 
 warnings.filterwarnings("ignore", category=SyntaxWarning, module="pysbd")
 
@@ -63,7 +64,11 @@ def run():
     lines = len(requirements.splitlines())
     print(f"\nRequirements received ({lines} line{'s' if lines != 1 else ''}). Starting the sandbox...")
 
+    os.chdir(SANDBOX_DIR.parent)  # task output files are written relative to the project folder
     start_sandbox()
+    if approvals_on():
+        print("The run pauses twice for your approval: after the PRD (sandbox/docs/prd.md) and after the mockups "
+              "(open sandbox/design/index.html). Type feedback to revise, or press Enter to approve.\n")
     try:
         DevTeam().crew().kickoff(inputs={"requirements": requirements})
     except Exception as e:

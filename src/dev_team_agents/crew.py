@@ -1,15 +1,25 @@
-from crewai import Agent, Crew, Process, Task, LLM
-from crewai.project import CrewBase, agent, crew, task
+import os
+
+from crewai import Agent, Crew, LLM, Process, Task
 from crewai.agents.agent_builder.base_agent import BaseAgent
+from crewai.project import CrewBase, agent, crew, task
+
 from .llm import make_llm, models_for_run
-from .tools.sandbox_tools import sandbox_tools
-# If you want to run a snippet of code before or after the crew starts,
-# you can use the @before_kickoff and @after_kickoff decorators
-# https://docs.crewai.com/concepts/crews#example-crew-class-with-decorators
+from .tools.sandbox_tools import edit_file, list_files, read_file, sandbox_tools, write_file
+
+CONTEXT7 = ["https://mcp.context7.com/mcp"]
+FILE_TOOLS = [list_files, read_file, write_file, edit_file]
+READ_TOOLS = [list_files, read_file]
+
+
+def approvals_on() -> bool:
+    """The PRD and mockups pause for your approval unless APPROVALS=off (for unattended runs)."""
+    return os.getenv("APPROVALS", "on").lower() not in {"off", "0", "false", "no"}
+
 
 @CrewBase
-class DevTeam():
-    """DevTeam crew"""
+class DevTeam:
+    """Plans, designs, builds and tests an app from the user's requirements."""
 
     agents: list[BaseAgent]
     tasks: list[Task]
@@ -20,78 +30,70 @@ class DevTeam():
             self._models = models_for_run()
         return make_llm(self._models[agent_name])
 
-    @agent
-    def engineering_lead(self) -> Agent:
+    def _agent(self, name: str, tools=None, mcps=None, max_iter: int = 25) -> Agent:
         return Agent(
-            config=self.agents_config['engineering_lead'],
-            llm=self.llm_for('engineering_lead'),
+            config=self.agents_config[name],
+            llm=self.llm_for(name),
+            tools=tools or [],
+            mcps=mcps or [],
+            max_iter=max_iter,
             verbose=True,
-            mcps=["https://mcp.context7.com/mcp"]
         )
+
+    @agent
+    def product_manager(self) -> Agent:
+        return self._agent("product_manager")
+
+    @agent
+    def ui_ux_designer(self) -> Agent:
+        return self._agent("ui_ux_designer", tools=FILE_TOOLS, max_iter=40)
+
+    @agent
+    def tech_lead(self) -> Agent:
+        return self._agent("tech_lead", tools=READ_TOOLS, mcps=CONTEXT7, max_iter=30)
 
     @agent
     def backend_engineer(self) -> Agent:
-        return Agent(
-            config=self.agents_config['backend_engineer'],
-            llm=self.llm_for('backend_engineer'),
-            verbose=True,
-            tools=sandbox_tools
-        )
-    
+        return self._agent("backend_engineer", tools=sandbox_tools, mcps=CONTEXT7, max_iter=80)
+
     @agent
     def frontend_engineer(self) -> Agent:
-        return Agent(
-            config=self.agents_config['frontend_engineer'],
-            llm=self.llm_for('frontend_engineer'),
-            verbose=True,
-            tools=sandbox_tools,
-            mcps=["https://mcp.context7.com/mcp"],
-        )
-    
+        return self._agent("frontend_engineer", tools=sandbox_tools, mcps=CONTEXT7, max_iter=80)
+
     @agent
     def test_engineer(self) -> Agent:
-        return Agent(
-            config=self.agents_config['test_engineer'],
-            llm=self.llm_for('test_engineer'),
-            verbose=True,
-            tools=sandbox_tools
-        )
+        return self._agent("test_engineer", tools=sandbox_tools, max_iter=60)
 
     @task
-    def design_task(self) -> Task:
-        return Task(
-            config=self.tasks_config['design_task']
-        )
+    def prd_task(self) -> Task:
+        return Task(config=self.tasks_config["prd_task"], human_input=approvals_on())
 
     @task
-    def code_task(self) -> Task:
-        return Task(
-            config=self.tasks_config['code_task'],
-        )
+    def mockup_task(self) -> Task:
+        return Task(config=self.tasks_config["mockup_task"], human_input=approvals_on())
+
+    @task
+    def tech_design_task(self) -> Task:
+        return Task(config=self.tasks_config["tech_design_task"])
+
+    @task
+    def backend_task(self) -> Task:
+        return Task(config=self.tasks_config["backend_task"])
 
     @task
     def frontend_task(self) -> Task:
-        return Task(
-            config=self.tasks_config['frontend_task'],
-        )
+        return Task(config=self.tasks_config["frontend_task"])
 
     @task
     def test_task(self) -> Task:
-        return Task(
-            config=self.tasks_config['test_task'],
-        )   
+        return Task(config=self.tasks_config["test_task"])
 
     @crew
     def crew(self) -> Crew:
-        """Creates the DevTeam crew"""
-        # To learn how to add knowledge sources to your crew, check out the documentation:
-        # https://docs.crewai.com/concepts/knowledge#what-is-knowledge
-
         return Crew(
-            agents=self.agents, # Automatically created by the @agent decorator
-            tasks=self.tasks, # Automatically created by the @task decorator
+            agents=self.agents,
+            tasks=self.tasks,
             process=Process.sequential,
             verbose=True,
             tracing=True,
-            # process=Process.hierarchical, # In case you wanna use that instead https://docs.crewai.com/how-to/Hierarchical/
         )

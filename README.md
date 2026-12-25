@@ -1,54 +1,50 @@
-# EngineeringTeam Crew
+# Dev Team Agents
 
-Welcome to the EngineeringTeam Crew project, powered by [crewAI](https://crewai.com). This template is designed to help you set up a multi-agent AI system with ease, leveraging the powerful and flexible framework provided by crewAI. Our goal is to enable your agents to collaborate effectively on complex tasks, maximizing their collective intelligence and capabilities.
+A CrewAI team of six agents that turns your requirements into a working app, in any stack.
+It extends the Week 3 engineering team from Ed Donner's agents course in three ways:
 
-## Installation
+1. **Any stack.** Agents get Claude Code style tools (read, write and edit files, and run any shell command) in a
+   Docker container that stays up for the whole run, so they scaffold, install, build and test with real commands.
+2. **A product manager and a UI/UX designer** plan and design before anyone codes, and the run pauses for you to
+   approve the PRD and the HTML mockups.
+3. **Model routing.** Each agent's model connects directly to Anthropic or OpenAI by default, or through OpenRouter or
+   a local Ollama model if you choose, with the settings each provider needs.
 
-Ensure you have Python >=3.10 <3.14 installed on your system. This project uses [UV](https://docs.astral.sh/uv/) for dependency management and package handling, offering a seamless setup and execution experience.
+## The team
 
-First, if you haven't already, install uv:
+| Agent | Produces |
+|---|---|
+| Product Manager | `docs/prd.md`: user stories with numbered acceptance criteria (you approve) |
+| UI/UX Designer | `design/`: HTML mockups and design notes (you approve) |
+| Tech Lead | `docs/design.md`: stack, layout, commands and the API contract |
+| Backend Engineer | `backend/` |
+| Frontend Engineer | `frontend/` |
+| Test Engineer | tests and `docs/test-report.md`, one row per acceptance criterion |
 
-```bash
-pip install uv
-```
+Everything is written to `sandbox/`, which is wiped at the start of each run.
 
-Next, navigate to your project directory and install the dependencies:
+## Run it
 
-(Optional) Lock the dependencies and install them by using the CLI command:
-```bash
-crewai install
-```
-### Customizing
-
-**Add your `OPENAI_API_KEY` into the `.env` file**
-
-- Modify `src/engineering_team/config/agents.yaml` to define your agents
-- Modify `src/engineering_team/config/tasks.yaml` to define your tasks
-- Modify `src/engineering_team/crew.py` to add your own logic, tools and specific args
-- Modify `src/engineering_team/main.py` to add custom inputs for your agents and tasks
-
-## Running the Project
-
-To kickstart your crew of AI agents and begin task execution, run this from the root folder of your project:
+Needs Docker Desktop running, [uv](https://docs.astral.sh/uv/), and API keys in `.env` for the models you use
+(`ANTHROPIC_API_KEY`, `OPENAI_API_KEY`, and `OPENROUTER_API_KEY` only if you choose OpenRouter models).
 
 ```bash
-$ crewai run
+uv sync
+uv run run_crew specs/todo-app.md                  # requirements from a file
+uv run run_crew "A habit tracker with a calendar"  # or as text
+uv run run_crew                                    # or type them (Ctrl-D to finish)
 ```
 
-This command initializes the engineering_team Crew, assembling the agents and assigning them tasks as defined in your configuration.
+Choose models per run without editing anything:
 
-This example, unmodified, will run the create a `report.md` file with the output of a research on LLMs in the root folder.
+```bash
+uv run run_crew specs/todo-app.md --models cheaper           # a profile in config/models/
+uv run run_crew specs/todo-app.md --model openai/gpt-5.5     # one model for every agent
+MODELS=cheaper crewai run                                    # crewai run takes no arguments
+```
 
-## Understanding Your Crew
+Model prefixes: `anthropic/`, `openai/`, `openrouter/`, `ollama/`. The run prints each agent's model first and stops
+if a key is missing. Set `APPROVALS=off` to skip the two approval pauses.
 
-The engineering_team Crew is composed of multiple AI agents, each with unique roles, goals, and tools. These agents collaborate on a series of tasks, defined in `config/tasks.yaml`, leveraging their collective skills to achieve complex objectives. The `config/agents.yaml` file outlines the capabilities and configurations of each agent in your crew.
-
-## Support
-
-For support, questions, or feedback regarding the EngineeringTeam Crew or crewAI.
-- Visit our [documentation](https://docs.crewai.com)
-- Reach out to us through our [GitHub repository](https://github.com/joaomdmoura/crewai)
-- [Join our Discord](https://discord.com/invite/X4JWnZnxPb)
-- [Chat with our docs](https://chatg.pt/DWjSBZn)
-
-Let's create wonders together with the power and simplicity of crewAI.
+To try the app the team built, run the start command from `docs/design.md` inside the sandbox container
+(`docker exec -it dev-team-agents-sandbox bash`); it is published on `localhost:8000` when that port is free.
