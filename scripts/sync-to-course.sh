@@ -10,7 +10,7 @@ FOLDER="3_crewai/community_contributions/engineering_team_extended_bosi_terry"
 DEST="$COURSE/$FOLDER"
 EXPECTED_BRANCH="week-3-generic-team"
 
-[ -d "$COURSE/.git" ] || { echo "Course repo not found at $COURSE (set COURSE_REPO)."; exit 1; }
+[ -e "$COURSE/.git" ] || { echo "Course repo not found at $COURSE (set COURSE_REPO)."; exit 1; }
 branch="$(git -C "$COURSE" branch --show-current)"
 if [ "$branch" = "main" ]; then
   echo "The course repo is on main, which must mirror Ed's main. Switch to $EXPECTED_BRANCH first."; exit 1
