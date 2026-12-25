@@ -23,9 +23,14 @@ type = "crew"
 [dependency-groups]
 dev = [
     "pytest>=9.2.0",
+    "pytest-playwright>=0.10.0",
 ]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
-markers = ["docker: needs Docker running (skipped otherwise)"]
+markers = [
+    "docker: needs Docker running (skipped otherwise)",
+    "live: calls a paid model; runs only with LIVE=1",
+    "e2e: checks a running app; runs only with APP_URL set",
+]
 filterwarnings = ["ignore::DeprecationWarning:crewai.*"]

@@ -39,7 +39,8 @@ tech_design_task:
     3. Exact scaffold commands, with the flags that make them non-interactive, and the install, build and test commands.
     4. The API contract: base path /api, every endpoint with method, path, request body, response body and status codes.
     5. How one backend server on port 8000 serves both the API and the built frontend (for example frontend/dist), and
-       the single command that starts the app.
+       start.sh at the sandbox root: it installs and builds whatever is missing, then runs the server in the foreground,
+       listening on 0.0.0.0:8000 (not localhost, or it cannot be reached from outside the container).
     6. Data storage, and anything else the engineers must agree on.
     7. What the backend engineer, the frontend engineer and the test engineer each build.
   expected_output: >
@@ -55,6 +56,7 @@ backend_task:
     Build the backend in backend/ as the technical design says. Use run_command to scaffold and install, and write_file or
     edit_file for code. Implement every endpoint in the API contract with exactly its shapes and status codes.
     Make the server serve the built frontend as the design describes, even though frontend/ may not exist yet.
+    Write start.sh at the sandbox root exactly as the design describes.
     Verify your work without leaving a server running: for example call the endpoints with the framework's test client,
     or start the server in the background, call it with curl and stop it, all in one command.
   expected_output: >
@@ -82,8 +84,9 @@ test_task:
   description: >
     Test the app against every acceptance criterion in the PRD (docs/prd.md).
     Write automated backend tests in backend/ using the test setup from the technical design, run them, and fix bugs in the
-    code until they pass. Run the frontend build. Then check the whole app in one command: build the frontend, start the
-    server in the background, call the API and fetch the page with curl, and stop the server.
+    code until they pass. Then check the whole app in one command: start it in the background with start.sh from the
+    sandbox root, wait until it answers on port 8000, call the API and fetch the page with curl, and stop it.
+    Fix start.sh if it does not work.
     If a criterion cannot be checked automatically, say so instead of guessing.
   expected_output: >
     A test report in markdown, starting with a level-1 heading: a table with one row per acceptance criterion

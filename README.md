@@ -47,8 +47,9 @@ MODELS=cheaper crewai run                                    # crewai run takes 
 Model prefixes: `anthropic/`, `openai/`, `openrouter/`, `ollama/`. The run prints each agent's model first and stops
 if a key is missing. Set `APPROVALS=off` to skip the two approval pauses.
 
-To try the app the team built, run the start command from `docs/design.md` inside the sandbox container
-(`docker exec -it dev-team-agents-sandbox bash`); it is published on `localhost:8000` when that port is free.
+To try the app the team built, start it inside the sandbox container with
+`docker exec -it dev-team-agents-sandbox bash start.sh`. It is published on `localhost:8000` when that port is free
+(set `SANDBOX_PORT` to use another).
 
 The project repo also has offline tests (no model calls): `uv run pytest`. The `run_command` tests need Docker
 running and are skipped otherwise.

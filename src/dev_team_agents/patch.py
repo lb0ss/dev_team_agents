@@ -1,13 +1,21 @@
-"""Monkey-patch for a CrewAI 1.14.4 bug where HTTPS MCP tool names are sanitized
-on discovery but the sanitized name is then sent back to the server, so any
-server tool whose name contains hyphens (e.g. Context7's `resolve-library-id`)
-becomes unreachable. Re-verify on crewai upgrade.
+"""Monkey-patches for two CrewAI 1.14.4 bugs. Re-verify on crewai upgrade.
+
+1. HTTPS MCP tool names are sanitized on discovery, but the sanitized name is then
+   sent back to the server, so any server tool whose name contains hyphens
+   (e.g. Context7's `resolve-library-id`) becomes unreachable.
+2. With OpenAI's Responses API, tool calls come back as {"id", "name", "arguments"},
+   a shape the agent loop does not recognize, so the agent's first tool call is
+   taken as its final answer. Adding the OpenAI-style "function" key fixes that,
+   and the chat-style tool call and tool result messages the loop then sends back
+   are converted to the Responses API's function_call and function_call_output items.
 
 Importing this module applies the patch as a side effect.
 """
 import asyncio
+import json
 from typing import Any, cast
 
+from crewai.llms.providers.openai.completion import OpenAICompletion
 from crewai.mcp.tool_resolver import MCPToolResolver
 from crewai.tools.base_tool import BaseTool
 from crewai.tools.mcp_tool_wrapper import MCPToolWrapper
@@ -68,3 +76,51 @@ def _resolve_external(self, mcp_ref: str) -> list[BaseTool]:
 
 
 MCPToolResolver._resolve_external = _resolve_external
+
+
+_extract_function_calls = OpenAICompletion._extract_function_calls_from_response
+
+
+def _extract_function_calls_with_function_key(self, response) -> list[dict[str, Any]]:
+    calls = _extract_function_calls(self, response)
+    for call in calls:
+        call.setdefault("type", "function")
+        call.setdefault("function", {"name": call["name"], "arguments": call["arguments"]})
+    return calls
+
+
+OpenAICompletion._extract_function_calls_from_response = _extract_function_calls_with_function_key
+
+
+def _to_responses_items(message: dict[str, Any]) -> list[dict[str, Any]]:
+    role = message.get("role")
+    if role == "tool":
+        content = message.get("content")
+        return [{"type": "function_call_output", "call_id": message.get("tool_call_id"),
+                 "output": content if isinstance(content, str) else str(content)}]
+    if role == "assistant" and message.get("tool_calls"):
+        items: list[dict[str, Any]] = []
+        if message.get("content"):
+            items.append({"role": "assistant", "content": message["content"]})
+        for call in message["tool_calls"]:
+            fn = call["function"] if isinstance(call, dict) else call.function
+            name = fn["name"] if isinstance(fn, dict) else fn.name
+            arguments = fn["arguments"] if isinstance(fn, dict) else fn.arguments
+            call_id = call["id"] if isinstance(call, dict) else call.id
+            items.append({"type": "function_call", "call_id": call_id, "name": name,
+                          "arguments": arguments if isinstance(arguments, str) else json.dumps(arguments)})
+        return items
+    return [message]
+
+
+_prepare_responses_params = OpenAICompletion._prepare_responses_params
+
+
+def _prepare_responses_params_with_tool_items(self, *args, **kwargs) -> dict[str, Any]:
+    params = _prepare_responses_params(self, *args, **kwargs)
+    params["input"] = [item for message in params["input"]
+                       for item in (_to_responses_items(message) if isinstance(message, dict) else [message])]
+    return params
+
+
+OpenAICompletion._prepare_responses_params = _prepare_responses_params_with_tool_items
