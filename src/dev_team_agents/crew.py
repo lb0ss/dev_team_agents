@@ -7,8 +7,8 @@ from .tools.sandbox_tools import sandbox_tools
 # https://docs.crewai.com/concepts/crews#example-crew-class-with-decorators
 
 @CrewBase
-class EngineeringTeam():
-    """EngineeringTeam crew"""
+class DevTeam():
+    """DevTeam crew"""
 
     agents: list[BaseAgent]
     tasks: list[Task]
@@ -79,7 +79,7 @@ class EngineeringTeam():
 
     @crew
     def crew(self) -> Crew:
-        """Creates the EngineeringTeam crew"""
+        """Creates the DevTeam crew"""
         # To learn how to add knowledge sources to your crew, check out the documentation:
         # https://docs.crewai.com/concepts/knowledge#what-is-knowledge
 

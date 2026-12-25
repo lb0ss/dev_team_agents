@@ -3,8 +3,8 @@ import sys
 import warnings
 from datetime import datetime
 
-import engineering_team.patch  # noqa: F401 — applies CrewAI MCP monkey-patch on import
-from engineering_team.crew import EngineeringTeam
+import dev_team_agents.patch  # noqa: F401 — applies CrewAI MCP monkey-patch on import
+from dev_team_agents.crew import DevTeam
 from .tools.sandbox_tools import reset_sandbox
 
 warnings.filterwarnings("ignore", category=SyntaxWarning, module="pysbd")
@@ -38,7 +38,7 @@ def run():
 
     try:
         reset_sandbox()
-        EngineeringTeam().crew().kickoff(inputs=inputs)
+        DevTeam().crew().kickoff(inputs=inputs)
     except Exception as e:
         raise Exception(f"An error occurred while running the crew: {e}")
 
@@ -52,7 +52,7 @@ def train():
         'current_year': str(datetime.now().year)
     }
     try:
-        EngineeringTeam().crew().train(n_iterations=int(sys.argv[1]), filename=sys.argv[2], inputs=inputs)
+        DevTeam().crew().train(n_iterations=int(sys.argv[1]), filename=sys.argv[2], inputs=inputs)
 
     except Exception as e:
         raise Exception(f"An error occurred while training the crew: {e}")
@@ -62,7 +62,7 @@ def replay():
     Replay the crew execution from a specific task.
     """
     try:
-        EngineeringTeam().crew().replay(task_id=sys.argv[1])
+        DevTeam().crew().replay(task_id=sys.argv[1])
 
     except Exception as e:
         raise Exception(f"An error occurred while replaying the crew: {e}")
@@ -77,7 +77,7 @@ def test():
     }
 
     try:
-        EngineeringTeam().crew().test(n_iterations=int(sys.argv[1]), eval_llm=sys.argv[2], inputs=inputs)
+        DevTeam().crew().test(n_iterations=int(sys.argv[1]), eval_llm=sys.argv[2], inputs=inputs)
 
     except Exception as e:
         raise Exception(f"An error occurred while testing the crew: {e}")
@@ -103,7 +103,7 @@ def run_with_trigger():
     }
 
     try:
-        result = EngineeringTeam().crew().kickoff(inputs=inputs)
+        result = DevTeam().crew().kickoff(inputs=inputs)
         return result
     except Exception as e:
         raise Exception(f"An error occurred while running the crew with trigger: {e}")
