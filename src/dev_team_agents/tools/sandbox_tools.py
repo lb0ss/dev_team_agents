@@ -1,120 +1,252 @@
-from crewai.tools import tool
-from pathlib import Path
+"""General-purpose sandbox tools, in the style of Claude Code.
+
+Agents get file tools that work on the sandbox folder and one run_command tool
+that runs any shell command inside a Docker container. The container stays up
+for the whole crew run, so anything installed in one command is still there in
+the next. Only the sandbox folder is mounted, and no API keys enter it.
+"""
+import os
 import shutil
 import subprocess
+from pathlib import Path
 
+from crewai.tools import tool
 
 SANDBOX_DIR = Path(__file__).parents[3] / "sandbox"
-SANDBOX_DIR.mkdir(parents=True, exist_ok=True)
+IMAGE = "dev-team-agents-sandbox:1"
+CONTAINER = "dev-team-agents-sandbox"
+APP_PORT = os.getenv("SANDBOX_PORT", "8000")
+
+# Node 22 on Debian, plus uv (which installs any Python version on demand).
+# Agents can apt-get install other toolchains, such as PHP or Go, as needed.
+DOCKERFILE = """
+FROM node:22-bookworm
+COPY --from=ghcr.io/astral-sh/uv:latest /uv /uvx /usr/local/bin/
+ENV UV_LINK_MODE=copy CI=true npm_config_yes=true DEBIAN_FRONTEND=noninteractive
+WORKDIR /workspace
+"""
+
+SKIP_DIRS = {"node_modules", ".venv", "venv", ".git", "__pycache__", "dist", "build",
+             ".next", ".nuxt", ".angular", "vendor", ".pytest_cache", ".mypy_cache"}
+MAX_LIST_ENTRIES = 400
+MAX_READ_CHARS = 100_000
+MAX_OUTPUT_CHARS = 12_000
+DEFAULT_TIMEOUT = 300
+MAX_TIMEOUT = 900
 
 
-def reset_sandbox() -> None:
-    """Wipe the sandbox and re-initialize it as a fresh uv project with gradio."""
+class SandboxError(Exception):
+    pass
+
+
+def _docker(*args: str, timeout: int = 600, input: str | None = None) -> subprocess.CompletedProcess:
+    return subprocess.run(["docker", *args], capture_output=True, text=True, timeout=timeout, input=input)
+
+
+def _ensure_image() -> None:
+    if _docker("image", "inspect", IMAGE).returncode == 0:
+        return
+    print(f"Building sandbox image {IMAGE} (first run only)...")
+    result = _docker("build", "-t", IMAGE, "-", input=DOCKERFILE, timeout=1200)
+    if result.returncode != 0:
+        raise SandboxError(f"Could not build the sandbox image:\n{result.stderr[-3000:]}")
+
+
+def stop_sandbox() -> None:
+    """Remove the sandbox container if it exists."""
+    _docker("rm", "-f", CONTAINER)
+
+
+def start_sandbox() -> None:
+    """Wipe the sandbox folder and start a fresh container with it mounted at /workspace."""
+    if _docker("info").returncode != 0:
+        raise SandboxError("Docker is not running. Start Docker Desktop and try again.")
+    _ensure_image()
+    stop_sandbox()
     if SANDBOX_DIR.exists():
         shutil.rmtree(SANDBOX_DIR)
     SANDBOX_DIR.mkdir(parents=True)
 
-    subprocess.run(["uv", "init", "--bare", "--python", "3.13"], cwd=SANDBOX_DIR, check=True)
-    subprocess.run(["uv", "add", "gradio"], cwd=SANDBOX_DIR, check=True)
+    base = ["run", "-d", "--name", CONTAINER, "--memory", "4g", "--cpus", "4",
+            "-v", f"{SANDBOX_DIR}:/workspace", "-w", "/workspace"]
+    tail = [IMAGE, "sleep", "infinity"]
+    result = _docker(*base, "-p", f"127.0.0.1:{APP_PORT}:8000", *tail)
+    port_busy = ("port is already allocated" in result.stderr
+                 or "ports are not available" in result.stderr)
+    if result.returncode != 0 and port_busy:
+        print(f"Port {APP_PORT} is busy; starting the sandbox without publishing it.")
+        stop_sandbox()
+        result = _docker(*base, *tail)
+    if result.returncode != 0:
+        raise SandboxError(f"Could not start the sandbox container:\n{result.stderr[-3000:]}")
 
-@tool("List Sandbox Files")
-def list_sandbox_files() -> str:
+
+def _resolve(path: str) -> Path:
+    """Map a sandbox-relative path to the real path, refusing anything outside the sandbox."""
+    root = SANDBOX_DIR.resolve()
+    target = (root / path).resolve()
+    if target != root and root not in target.parents:
+        raise SandboxError(f"Path is outside the sandbox: {path}. Use a path relative to the sandbox root.")
+    return target
+
+
+def _trim(text: str, limit: int = MAX_OUTPUT_CHARS) -> str:
+    if len(text) <= limit:
+        return text
+    head, tail = limit // 3, limit - limit // 3
+    skipped = len(text) - head - tail
+    return f"{text[:head]}\n\n... [{skipped} characters omitted] ...\n\n{text[-tail:]}"
+
+
+@tool("list_files")
+def list_files(path: str = ".") -> str:
     """
-    List the filenames currently in the sandbox directory.
-
-    Returns:
-        A newline-separated list of filenames, or a message if the
-        sandbox is empty.
-    """
-    names = sorted(p.name for p in SANDBOX_DIR.iterdir())
-    return "\n".join(names) if names else "The sandbox is empty."
-
-
-@tool("Read Sandbox File")
-def read_sandbox_file(filename: str) -> str:
-    """
-    Read and return the text contents of a file in the sandbox directory.
+    List files under a folder of the sandbox, recursively, as paths relative to the sandbox root.
+    Skips dependency and build folders such as node_modules, .venv, dist and build.
 
     Args:
-        filename: The name of the file to read (e.g. "solution.py").
+        path: Folder relative to the sandbox root. Defaults to the root.
     Returns:
-        The file's contents, or a message if the file does not exist.
-    """
-    path = SANDBOX_DIR / filename
-    if not path.is_file():
-        return f"No such file in the sandbox: {filename}"
-    return path.read_text()
-
-
-@tool("Write Sandbox File")
-def write_sandbox_file(filename: str, content: str) -> str:
-    """
-    Write text to a file in the sandbox directory, replacing any existing
-    file with the same name.
-
-    Args:
-        filename: The name of the file to write (e.g. "solution.py").
-        content: The text content to write.
-    Returns:
-        A confirmation message.
-    """
-    path = SANDBOX_DIR / filename
-    path.write_text(content)
-    return f"Wrote {len(content)} characters to {filename}."
-
-
-@tool("Run Sandbox Python File")
-def run_sandbox_python(filename: str) -> str:
-    """
-    Execute a Python file from the sandbox directory inside an ephemeral
-    Docker container, with the sandbox mounted as the working directory,
-    using `uv run` to run the code in the uv project.
-
-    Returns the exit code, stdout, and stderr, clearly labeled. Note that
-    Python's unittest module prints test results — including failures and
-    tracebacks — to stderr by default, not stdout, so stderr is just as
-    important as stdout for understanding what happened.
-
-    Args:
-        filename: The name of the Python file to run (e.g. "solution.py").
-    Returns:
-        A labeled block containing the exit code, stdout, and stderr.
+        One path per line (folders end with /), or a message if the folder is empty or missing.
     """
     try:
-        result = subprocess.run(
-            [
-                "docker", "run", "--rm",
-                "-v", f"{SANDBOX_DIR}:/workspace",
-                "-w", "/workspace",
-                "ghcr.io/astral-sh/uv:python3.13-bookworm-slim",
-                "uv", "run", filename,
-            ],
-            capture_output=True,
-            text=True,
-            timeout=300,
-        )
-        return (
-            f"Exit code: {result.returncode}\n\n"
-            f"--- stdout ---\n{result.stdout or '(empty)'}\n\n"
-            f"--- stderr ---\n{result.stderr or '(empty)'}"
-        )
-    except subprocess.TimeoutExpired as e:
-        stdout = e.stdout.decode() if isinstance(e.stdout, bytes) else (e.stdout or "")
-        stderr = e.stderr.decode() if isinstance(e.stderr, bytes) else (e.stderr or "")
-        return (
-            "The script timed out after 300 seconds.\n\n"
-            f"--- stdout so far ---\n{stdout or '(empty)'}\n\n"
-            f"--- stderr so far ---\n{stderr or '(empty)'}"
-        )
+        start = _resolve(path)
+    except SandboxError as e:
+        return str(e)
+    if not start.is_dir():
+        return f"No such folder in the sandbox: {path}"
+    root = SANDBOX_DIR.resolve()
+    entries: list[str] = []
+    for dirpath, dirnames, filenames in os.walk(start):
+        dirnames[:] = sorted(d for d in dirnames if d not in SKIP_DIRS)
+        rel = Path(dirpath).relative_to(root)
+        for d in dirnames:
+            entries.append(f"{rel / d}/")
+        for f in sorted(filenames):
+            entries.append(str(rel / f))
+        if len(entries) > MAX_LIST_ENTRIES:
+            return "\n".join(entries[:MAX_LIST_ENTRIES]) + f"\n... more than {MAX_LIST_ENTRIES} entries; list a subfolder."
+    return "\n".join(entries) if entries else f"The folder {path} is empty."
 
-sandbox_tools = [list_sandbox_files, read_sandbox_file, write_sandbox_file, run_sandbox_python]
+
+@tool("read_file")
+def read_file(path: str) -> str:
+    """
+    Read a text file from the sandbox.
+
+    Args:
+        path: File path relative to the sandbox root, e.g. "backend/app/main.py".
+    Returns:
+        The file's contents (very large files are shortened in the middle), or an error message.
+    """
+    try:
+        target = _resolve(path)
+    except SandboxError as e:
+        return str(e)
+    if not target.is_file():
+        return f"No such file in the sandbox: {path}"
+    try:
+        return _trim(target.read_text(), MAX_READ_CHARS)
+    except UnicodeDecodeError:
+        return f"{path} is not a text file."
+
+
+@tool("write_file")
+def write_file(path: str, content: str) -> str:
+    """
+    Create or overwrite a file in the sandbox, creating any missing folders.
+    To change part of an existing file, prefer edit_file.
+
+    Args:
+        path: File path relative to the sandbox root, e.g. "frontend/src/App.tsx".
+        content: The full text to write.
+    Returns:
+        A confirmation, or an error message.
+    """
+    try:
+        target = _resolve(path)
+    except SandboxError as e:
+        return str(e)
+    target.parent.mkdir(parents=True, exist_ok=True)
+    target.write_text(content)
+    return f"Wrote {len(content)} characters to {path}."
+
+
+@tool("edit_file")
+def edit_file(path: str, old_text: str, new_text: str) -> str:
+    """
+    Replace one exact piece of text in a sandbox file. old_text must appear exactly once;
+    include enough surrounding lines to make it unique.
+
+    Args:
+        path: File path relative to the sandbox root.
+        old_text: The exact text to replace, including whitespace.
+        new_text: The replacement text.
+    Returns:
+        A confirmation, or an error message explaining why nothing was changed.
+    """
+    try:
+        target = _resolve(path)
+    except SandboxError as e:
+        return str(e)
+    if not target.is_file():
+        return f"No such file in the sandbox: {path}"
+    text = target.read_text()
+    count = text.count(old_text)
+    if count == 0:
+        return f"old_text was not found in {path}. Nothing changed. Read the file and copy the text exactly."
+    if count > 1:
+        return f"old_text appears {count} times in {path}. Nothing changed. Include more surrounding text."
+    target.write_text(text.replace(old_text, new_text, 1))
+    return f"Edited {path}."
+
+
+@tool("run_command")
+def run_command(command: str, workdir: str = ".", timeout_seconds: int = DEFAULT_TIMEOUT) -> str:
+    """
+    Run a shell command (bash) inside the sandbox container, where the sandbox is /workspace.
+    Use it to scaffold projects, install packages, build, and run tests: for example
+    "uv init --app backend", "npm create vite@latest frontend -- --template react-ts", "npm test".
+    The container has Node 22, npm, and uv (use uv to get Python); apt-get works for anything else.
+    Commands cannot be interactive: always pass flags such as --yes, --defaults or --no-interaction.
+    Never start a server or watcher that keeps running (dev servers, --watch); it will hit the timeout.
+
+    Args:
+        command: The bash command to run.
+        workdir: Folder relative to the sandbox root to run it in. Defaults to the root.
+        timeout_seconds: Maximum run time, up to 900. Defaults to 300.
+    Returns:
+        The exit code and the combined output (long output is shortened in the middle).
+    """
+    try:
+        cwd = _resolve(workdir)
+    except SandboxError as e:
+        return str(e)
+    if not cwd.is_dir():
+        return f"No such folder in the sandbox: {workdir}"
+    limit = max(1, min(int(timeout_seconds), MAX_TIMEOUT))
+    rel = cwd.relative_to(SANDBOX_DIR.resolve()).as_posix()
+    container_cwd = "/workspace" if rel == "." else f"/workspace/{rel}"
+    try:
+        result = _docker("exec", "-w", container_cwd, CONTAINER,
+                         "timeout", "-k", "5", str(limit), "bash", "-lc", f"exec 2>&1\n{command}",
+                         timeout=limit + 30)
+    except subprocess.TimeoutExpired:
+        return f"The command did not finish within {limit} seconds and was stopped."
+    if "No such container" in result.stderr or "is not running" in result.stderr:
+        return "The sandbox container is not running. It is started at the beginning of each crew run."
+    output = (result.stdout or "") + (result.stderr or "")
+    note = f"\n(The command was stopped after {limit} seconds.)" if result.returncode == 124 else ""
+    return f"Exit code: {result.returncode}{note}\n\n{_trim(output) or '(no output)'}"
+
+
+sandbox_tools = [list_files, read_file, write_file, edit_file, run_command]
 
 
 def _never_cache(*_args, **_kwargs) -> bool:
     return False
 
 
-# Sandbox state changes between calls (files appear/change/run), so caching tool
-# results would feed agents stale data. Opt out of CrewAI's default tool caching.
+# Sandbox state changes between calls, so caching tool results would feed agents stale data.
 for _t in sandbox_tools:
     _t.cache_function = _never_cache

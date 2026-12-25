@@ -5,7 +5,7 @@ from datetime import datetime
 
 import dev_team_agents.patch  # noqa: F401 — applies CrewAI MCP monkey-patch on import
 from dev_team_agents.crew import DevTeam
-from .tools.sandbox_tools import reset_sandbox
+from .tools.sandbox_tools import start_sandbox
 
 warnings.filterwarnings("ignore", category=SyntaxWarning, module="pysbd")
 
@@ -37,7 +37,7 @@ def run():
     }
 
     try:
-        reset_sandbox()
+        start_sandbox()
         DevTeam().crew().kickoff(inputs=inputs)
     except Exception as e:
         raise Exception(f"An error occurred while running the crew: {e}")
