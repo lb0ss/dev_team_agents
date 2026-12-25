@@ -49,3 +49,6 @@ if a key is missing. Set `APPROVALS=off` to skip the two approval pauses.
 
 To try the app the team built, run the start command from `docs/design.md` inside the sandbox container
 (`docker exec -it dev-team-agents-sandbox bash`); it is published on `localhost:8000` when that port is free.
+
+The project repo also has offline tests (no model calls): `uv run pytest`. The `run_command` tests need Docker
+running and are skipped otherwise.

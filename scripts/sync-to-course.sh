@@ -29,6 +29,10 @@ rsync -a --delete --prune-empty-dirs \
   --exclude '*' \
   "$PROJECT/" "$DEST/"
 
+# Tests are not copied, so drop the pytest settings and dev dependencies from the copy's pyproject.
+awk '/^\[/ { skip = ($0 == "[dependency-groups]" || $0 == "[tool.pytest.ini_options]") } !skip' \
+  "$PROJECT/pyproject.toml" | cat -s | perl -0pe 's/\n+\z/\n/' > "$DEST/pyproject.toml"
+
 # Stop if anything personal or secret slipped in.
 leaks="$(grep -rnIE \
   '[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}|(\+?1[ .-]?)?\(?[0-9]{3}\)?[ .-][0-9]{3}[ .-][0-9]{4}|/Users/|sk-[A-Za-z0-9_-]{16,}|ghp_[A-Za-z0-9]{20,}' \
