@@ -1,6 +1,7 @@
 from crewai import Agent, Crew, Process, Task, LLM
 from crewai.project import CrewBase, agent, crew, task
 from crewai.agents.agent_builder.base_agent import BaseAgent
+from .llm import make_llm, models_for_run
 from .tools.sandbox_tools import sandbox_tools
 # If you want to run a snippet of code before or after the crew starts,
 # you can use the @before_kickoff and @after_kickoff decorators
@@ -13,15 +14,17 @@ class DevTeam():
     agents: list[BaseAgent]
     tasks: list[Task]
 
-    def claude_llm(self, agent_name: str) -> LLM:
-        # CrewAI defaults to 4096 output tokens, too few for Claude to think and then write a whole file.
-        return LLM(model=self.agents_config[agent_name]['llm'], max_tokens=16000)
+    def llm_for(self, agent_name: str) -> LLM:
+        """The agent's model for this run: its agents.yaml default, unless MODEL or MODELS overrides it."""
+        if not hasattr(self, "_models"):
+            self._models = models_for_run()
+        return make_llm(self._models[agent_name])
 
     @agent
     def engineering_lead(self) -> Agent:
         return Agent(
             config=self.agents_config['engineering_lead'],
-            llm=self.claude_llm('engineering_lead'),
+            llm=self.llm_for('engineering_lead'),
             verbose=True,
             mcps=["https://mcp.context7.com/mcp"]
         )
@@ -30,7 +33,7 @@ class DevTeam():
     def backend_engineer(self) -> Agent:
         return Agent(
             config=self.agents_config['backend_engineer'],
-            llm=self.claude_llm('backend_engineer'),
+            llm=self.llm_for('backend_engineer'),
             verbose=True,
             tools=sandbox_tools
         )
@@ -39,7 +42,7 @@ class DevTeam():
     def frontend_engineer(self) -> Agent:
         return Agent(
             config=self.agents_config['frontend_engineer'],
-            llm=self.claude_llm('frontend_engineer'),
+            llm=self.llm_for('frontend_engineer'),
             verbose=True,
             tools=sandbox_tools,
             mcps=["https://mcp.context7.com/mcp"],
@@ -49,6 +52,7 @@ class DevTeam():
     def test_engineer(self) -> Agent:
         return Agent(
             config=self.agents_config['test_engineer'],
+            llm=self.llm_for('test_engineer'),
             verbose=True,
             tools=sandbox_tools
         )

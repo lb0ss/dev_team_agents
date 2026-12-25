@@ -5,6 +5,7 @@ from datetime import datetime
 
 import dev_team_agents.patch  # noqa: F401 — applies CrewAI MCP monkey-patch on import
 from dev_team_agents.crew import DevTeam
+from dev_team_agents.llm import check_keys, describe, models_for_run
 from .tools.sandbox_tools import start_sandbox
 
 warnings.filterwarnings("ignore", category=SyntaxWarning, module="pysbd")
@@ -35,6 +36,13 @@ def run():
     inputs = {
         'requirements': requirements,
     }
+
+    try:
+        models = models_for_run()
+        print(describe(models))
+    except ValueError as e:
+        raise SystemExit(str(e))
+    check_keys(models)
 
     try:
         start_sandbox()
