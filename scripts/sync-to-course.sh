@@ -18,16 +18,19 @@ elif [ "$branch" != "$EXPECTED_BRANCH" ]; then
   echo "Note: the course repo is on '$branch', not '$EXPECTED_BRANCH'."
 fi
 
-# Only what Ed accepts: code, configs, a short README and one example spec.
-# Left out: tests, uv.lock, .env*, .python-version, sandbox/, AGENTS.md, scripts/, other specs.
+# Only what Ed accepts: code, configs, a short README (course/README.md) and one example spec.
+# Left out: tests, uv.lock, .env*, .python-version, sandbox/, runs/, docs/, AGENTS.md, scripts/, other specs.
 mkdir -p "$DEST"
 rsync -a --delete --prune-empty-dirs \
   --exclude '__pycache__/' \
-  --include 'README.md' --include 'pyproject.toml' --include '.gitignore' \
+  --include 'pyproject.toml' --include '.gitignore' \
   --include 'specs/' --include 'specs/todo-app.md' \
   --include 'src/' --include 'src/dev_team_agents/***' \
   --exclude '*' \
   "$PROJECT/" "$DEST/"
+
+# The course gets a short README (Ed asks for no verbose READMEs); the full one stays in this repo.
+cp "$PROJECT/course/README.md" "$DEST/README.md"
 
 # Tests are not copied, so drop the pytest settings and dev dependencies from the copy's pyproject.
 awk '/^\[/ { skip = ($0 == "[dependency-groups]" || $0 == "[tool.pytest.ini_options]") } !skip' \
